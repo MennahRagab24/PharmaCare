@@ -1,0 +1,116 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using PharmaCare.Data;
+using PharmaCare.DTOs;
+using PharmaCare.Entities;
+using PharmaCare.Services;
+
+namespace PharmaCare.Controllers;
+
+[ApiController]
+[Route("api/v1")]
+[Authorize(Roles = "patient")]
+public class AiConversationsController : ControllerBase
+{
+    private readonly AppDbContext _context;
+
+    public AiConversationsController(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    [HttpGet("assistant/conversations")]
+    public async Task<ActionResult<IEnumerable<AiConversationResponse>>> GetMine([FromQuery] string? kind)
+    {
+        var patientId = User.GetUserId();
+
+        var query = _context.AiConversations
+            .AsNoTracking()
+            .Where(c => c.PatientId == patientId);
+
+        if (!string.IsNullOrWhiteSpace(kind))
+            query = query.Where(c => c.Kind == kind);
+
+        var conversations = await query
+            .OrderByDescending(c => c.CreatedAt)
+            .Select(c => new AiConversationResponse(c.Id, c.PatientId, c.Kind, c.CreatedAt))
+            .ToListAsync();
+
+        return Ok(conversations);
+    }
+
+    [HttpPost("assistant/conversations")]
+    public async Task<ActionResult<AiConversationResponse>> Create(CreateAiConversationRequest request)
+    {
+        if (!AllowedValues.AiKinds.Contains(request.Kind))
+            return BadRequest("Kind is not valid.");
+
+        var patientId = User.GetUserId();
+
+        var patientExists = await _context.Patients.AnyAsync(p => p.UserId == patientId);
+        if (!patientExists)
+            return BadRequest("Patient profile does not exist.");
+
+        var entity = new AiConversation
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patientId,
+            Kind = request.Kind,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.AiConversations.Add(entity);
+        await _context.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetMessages), new { id = entity.Id },
+            new AiConversationResponse(entity.Id, entity.PatientId, entity.Kind, entity.CreatedAt));
+    }
+
+    [HttpGet("assistant/conversations/{id:guid}/messages")]
+    public async Task<ActionResult<IEnumerable<AiMessageResponse>>> GetMessages(Guid id)
+    {
+        var patientId = User.GetUserId();
+
+        var owns = await _context.AiConversations.AnyAsync(c => c.Id == id && c.PatientId == patientId);
+        if (!owns)
+            return NotFound();
+
+        var messages = await _context.AiMessages
+            .AsNoTracking()
+            .Where(m => m.ConversationId == id)
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => new AiMessageResponse(m.Id, m.ConversationId, m.Sender, m.Content, m.CreatedAt))
+            .ToListAsync();
+
+        return Ok(messages);
+    }
+
+    [HttpPost("assistant/conversations/{id:guid}/messages")]
+    public async Task<ActionResult<AiMessageResponse>> AddMessage(Guid id, CreateAiMessageRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.Content))
+            return BadRequest("Content is required.");
+
+        var patientId = User.GetUserId();
+
+        var owns = await _context.AiConversations.AnyAsync(c => c.Id == id && c.PatientId == patientId);
+        if (!owns)
+            return NotFound();
+
+        var entity = new AiMessage
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = id,
+            Sender = "patient",
+            Content = request.Content.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.AiMessages.Add(entity);
+        await _context.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetMessages), new { id },
+            new AiMessageResponse(entity.Id, entity.ConversationId, entity.Sender, entity.Content, entity.CreatedAt));
+    }
+}
