@@ -135,4 +135,42 @@ public class AiConversationsController : ControllerBase
         return CreatedAtAction(nameof(GetMessages), new { id },
             new AiMessageResponse(aiMessage.Id, aiMessage.ConversationId, aiMessage.Sender, aiMessage.Content, aiMessage.CreatedAt));
     }
+
+    [HttpPost("assistant/conversations/{id:guid}/prescription")]
+    [RequestSizeLimit(8_000_000)]
+    public async Task<ActionResult<AiMessageResponse>> ReadPrescription(Guid id, IFormFile image)
+    {
+        if (image is null || image.Length == 0)
+            return BadRequest("Image is required.");
+
+        var allowedTypes = new[] { "image/jpeg", "image/png", "image/webp", "image/heic" };
+        if (!allowedTypes.Contains(image.ContentType))
+            return BadRequest("Image must be jpeg, png, webp or heic.");
+
+        var patientId = User.GetUserId();
+
+        var owns = await _context.AiConversations.AnyAsync(c => c.Id == id && c.PatientId == patientId);
+        if (!owns)
+            return NotFound();
+
+        using var memory = new MemoryStream();
+        await image.CopyToAsync(memory);
+
+        var replyText = await _ai.ReadPrescriptionAsync(memory.ToArray(), image.ContentType);
+
+        var aiMessage = new AiMessage
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = id,
+            Sender = "assistant",
+            Content = replyText,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.AiMessages.Add(aiMessage);
+        await _context.SaveChangesAsync();
+
+        return CreatedAtAction(nameof(GetMessages), new { id },
+            new AiMessageResponse(aiMessage.Id, aiMessage.ConversationId, aiMessage.Sender, aiMessage.Content, aiMessage.CreatedAt));
+    }
 }

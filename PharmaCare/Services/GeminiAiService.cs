@@ -65,4 +65,54 @@ public class GeminiAiService : IAiService
 
         return string.IsNullOrWhiteSpace(text) ? "معلش، مقدرتش أرد دلوقتي. جرب تاني." : text.Trim();
     }
+
+    private const string PrescriptionPrompt =
+        "اقرأ صورة الروشتة دي واستخرج كل دواء مكتوب فيها. " +
+        "لكل دواء اكتب في سطر: الاسم - الجرعة - عدد المرات في اليوم - مدة الاستخدام لو مكتوبة. " +
+        "لو حاجة مش واضحة اكتب (غير واضح) وماتخمنهاش. " +
+        "وفي الآخر ضيف سطر: راجع الصيدلي قبل الصرف.";
+
+    public async Task<string> ReadPrescriptionAsync(byte[] imageBytes, string mimeType)
+    {
+        if (string.IsNullOrWhiteSpace(_apiKey))
+            throw new InvalidOperationException("Gemini:ApiKey is not configured.");
+
+        var body = new
+        {
+            contents = new[]
+            {
+                new
+                {
+                    role = "user",
+                    parts = new object[]
+                    {
+                        new { text = PrescriptionPrompt },
+                        new { inline_data = new { mime_type = mimeType, data = Convert.ToBase64String(imageBytes) } }
+                    }
+                }
+            },
+            generationConfig = new { temperature = 0.2, maxOutputTokens = 800 }
+        };
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{_model}:generateContent?key={_apiKey}";
+
+        var response = await _http.PostAsJsonAsync(url, body);
+        var json = await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            Console.WriteLine($"Gemini vision error {(int)response.StatusCode}: {json}");
+            return "مقدرتش أقرا الصورة دلوقتي. جرب ترفعها تاني أو اكتب الأدوية بنفسك.";
+        }
+
+        using var doc = JsonDocument.Parse(json);
+        var text = doc.RootElement
+            .GetProperty("candidates")[0]
+            .GetProperty("content")
+            .GetProperty("parts")[0]
+            .GetProperty("text")
+            .GetString();
+
+        return string.IsNullOrWhiteSpace(text) ? "مقدرتش أطلع أدوية واضحة من الصورة دي." : text.Trim();
+    }
 }
