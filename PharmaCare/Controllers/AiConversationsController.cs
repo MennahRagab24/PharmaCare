@@ -14,10 +14,12 @@ namespace PharmaCare.Controllers;
 public class AiConversationsController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IAiService _ai;
 
-    public AiConversationsController(AppDbContext context)
+    public AiConversationsController(AppDbContext context, IAiService ai)
     {
         _context = context;
+        _ai = ai;
     }
 
     [HttpGet("assistant/conversations")]
@@ -98,6 +100,13 @@ public class AiConversationsController : ControllerBase
         if (!owns)
             return NotFound();
 
+        var history = await _context.AiMessages
+            .AsNoTracking()
+            .Where(m => m.ConversationId == id)
+            .OrderBy(m => m.CreatedAt)
+            .Select(m => m.Content ?? string.Empty)
+            .ToListAsync();
+
         var entity = new AiMessage
         {
             Id = Guid.NewGuid(),
@@ -108,9 +117,22 @@ public class AiConversationsController : ControllerBase
         };
 
         _context.AiMessages.Add(entity);
+
+        var replyText = await _ai.GetReplyAsync(history, entity.Content);
+
+        var aiMessage = new AiMessage
+        {
+            Id = Guid.NewGuid(),
+            ConversationId = id,
+            Sender = "assistant",
+            Content = replyText,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _context.AiMessages.Add(aiMessage);
         await _context.SaveChangesAsync();
 
         return CreatedAtAction(nameof(GetMessages), new { id },
-            new AiMessageResponse(entity.Id, entity.ConversationId, entity.Sender, entity.Content, entity.CreatedAt));
+            new AiMessageResponse(aiMessage.Id, aiMessage.ConversationId, aiMessage.Sender, aiMessage.Content, aiMessage.CreatedAt));
     }
 }

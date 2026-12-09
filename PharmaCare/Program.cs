@@ -67,7 +67,7 @@ builder.Services.AddSingleton<IEmailSender, ConsoleEmailSender>();
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
-
+builder.Services.AddHttpClient<IAiService, GeminiAiService>();
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
