@@ -3,4 +3,7 @@
 public interface IAiService
 {
     Task<string> GetReplyAsync(IReadOnlyList<string> history, string newMessage);
+
+    Task<string> ReadPrescriptionAsync(byte[] imageBytes, string mimeType)
+        => Task.FromResult("قراءة الروشتة مش متاحة في النسخة التجريبية.");
 }
