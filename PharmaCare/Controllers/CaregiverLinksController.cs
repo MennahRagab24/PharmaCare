@@ -139,4 +139,43 @@ public class CaregiverLinksController : ControllerBase
 
         return NoContent();
     }
+
+    [Authorize(Roles = "caregiver")]
+    [HttpPost("caregiver/links/join")]
+    public async Task<ActionResult<CaregiverLinkResponse>> Join(JoinCaregiverLinkRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.PairingCode))
+            return BadRequest("Pairing code is required.");
+
+        var userId = User.GetUserId();
+
+        var link = await _context.CaregiverLinks
+            .FirstOrDefaultAsync(x => x.PairingCode == request.PairingCode && x.Status == "pending");
+
+        if (link is null)
+            return NotFound("Pairing code is not valid.");
+
+        if (link.CodeExpiresAt is DateTime expires && expires < DateTime.UtcNow)
+            return BadRequest("Pairing code has expired.");
+
+        if (link.CaregiverUserId.HasValue && link.CaregiverUserId.Value != userId)
+            return Conflict("Pairing code already used.");
+
+        link.CaregiverUserId = userId;
+        link.Status = "active";
+
+        await _context.SaveChangesAsync();
+
+        var response = new CaregiverLinkResponse(
+            link.Id,
+            link.PatientId,
+            link.CaregiverUserId,
+            link.PairingCode,
+            link.CodeExpiresAt,
+            link.FailedAttempts,
+            link.Status);
+
+        return Ok(response);
+    }
 }
+public record JoinCaregiverLinkRequest(string PairingCode);
