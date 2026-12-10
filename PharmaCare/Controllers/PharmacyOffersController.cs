@@ -169,6 +169,7 @@ public class PharmacyOffersController : ControllerBase
             return BadRequest("Status is not valid.");
 
         var userId = User.GetUserId();
+       
         var entity = await _context.PharmacyOffers
             .FirstOrDefaultAsync(o => o.Id == id
                                       && (User.IsInRole("admin") || o.Request.PatientId == userId));
@@ -180,6 +181,23 @@ public class PharmacyOffersController : ControllerBase
             return Forbid();
 
         entity.Status = request.Status;
+
+        if (request.Status == "accepted")
+        {
+            var otherOffers = await _context.PharmacyOffers
+                .Where(o => o.RequestId == entity.RequestId && o.Id != entity.Id && o.Status == "pending")
+                .ToListAsync();
+
+            foreach (var other in otherOffers)
+                other.Status = "rejected";
+
+            var medicineRequest = await _context.MedicineRequests
+                .FirstOrDefaultAsync(r => r.Id == entity.RequestId);
+
+            if (medicineRequest is not null)
+                medicineRequest.Status = "ordered";
+        }
+
         await _context.SaveChangesAsync();
 
         var response = new PharmacyOfferResponse(

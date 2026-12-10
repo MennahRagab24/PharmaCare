@@ -101,10 +101,17 @@ public class OrdersController : ControllerBase
         var offer = await _context.PharmacyOffers
             .AsNoTracking()
             .Where(o => o.Id == request.OfferId && o.Request.PatientId == request.PatientId)
-            .Select(o => new { o.PharmacyId, o.TotalPrice })
+            .Select(o => new { o.PharmacyId, o.TotalPrice, o.Status })
             .FirstOrDefaultAsync();
         if (offer is null)
             return BadRequest("Offer does not exist.");
+
+        if (offer.Status != "accepted")
+            return BadRequest("Offer must be accepted first.");
+
+        var orderExists = await _context.Orders.AnyAsync(o => o.OfferId == request.OfferId);
+        if (orderExists)
+            return Conflict("An order already exists for this offer.");
 
         if (offer.PharmacyId != request.PharmacyId || offer.TotalPrice != request.TotalPrice)
             return BadRequest("Pharmacy and total price must match the offer.");
