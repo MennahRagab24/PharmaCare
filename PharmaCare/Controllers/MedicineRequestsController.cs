@@ -132,6 +132,8 @@ public class MedicineRequestsController : ControllerBase
         _context.MedicineRequests.Add(entity);
         await _context.SaveChangesAsync();
 
+        await BroadcastAsync(entity);
+
         var response = new MedicineRequestResponse(
             entity.Id,
             entity.PatientId,
@@ -176,5 +178,89 @@ public class MedicineRequestsController : ControllerBase
             entity.CreatedAt);
 
         return Ok(response);
+    }
+
+    private const int MaxBroadcastPharmacies = 5;
+
+    private async Task BroadcastAsync(MedicineRequest request)
+    {
+        var patient = await _context.Patients
+            .AsNoTracking()
+            .Where(p => p.UserId == request.PatientId)
+            .Select(p => new { p.Latitude, p.Longitude })
+            .FirstOrDefaultAsync();
+
+        var medicineIds = await _context.RequestItems
+            .AsNoTracking()
+            .Where(i => i.RequestId == request.Id && i.MedicineId != null)
+            .Select(i => i.MedicineId!.Value)
+            .ToListAsync();
+
+        var pharmacies = _context.Pharmacies
+            .AsNoTracking()
+            .Where(p => p.ApprovalStatus == "active");
+
+        if (medicineIds.Count > 0)
+            pharmacies = pharmacies.Where(p => p.Stocks.Any(s => medicineIds.Contains(s.MedicineId) && s.Quantity > 0));
+
+        var candidates = await pharmacies
+            .Select(p => new { p.Id, p.Latitude, p.Longitude })
+            .ToListAsync();
+
+        if (candidates.Count == 0)
+            return;
+
+        List<Guid> chosen;
+
+        if (patient?.Latitude is decimal patientLat && patient?.Longitude is decimal patientLng)
+        {
+            chosen = candidates
+                .Select(p => new { p.Id, Distance = DistanceKm(patientLat, patientLng, p.Latitude, p.Longitude) })
+                .Where(x => x.Distance <= (double)request.CurrentRadiusKm)
+                .OrderBy(x => x.Distance)
+                .Take(MaxBroadcastPharmacies)
+                .Select(x => x.Id)
+                .ToList();
+        }
+        else
+        {
+            chosen = candidates
+                .OrderBy(p => p.Id)
+                .Take(MaxBroadcastPharmacies)
+                .Select(p => p.Id)
+                .ToList();
+        }
+
+        if (chosen.Count == 0)
+            return;
+
+        var alreadySent = await _context.RequestBroadcasts
+            .Where(b => b.RequestId == request.Id)
+            .Select(b => b.PharmacyId)
+            .ToListAsync();
+        foreach (var pharmacyId in chosen.Where(pid => !alreadySent.Contains(pid)))
+        {
+            _context.RequestBroadcasts.Add(new RequestBroadcast
+            {
+                RequestId = request.Id,
+                PharmacyId = pharmacyId,
+                RadiusKm = request.CurrentRadiusKm,
+                SentAt = DateTime.UtcNow,
+                Status = "sent"
+            });
+        }
+
+        await _context.SaveChangesAsync();
+    }
+
+    private static double DistanceKm(decimal lat1, decimal lon1, decimal lat2, decimal lon2)
+    {
+        const double earthRadiusKm = 6371.0;
+        var dLat = (double)(lat2 - lat1) * Math.PI / 180.0;
+        var dLon = (double)(lon2 - lon1) * Math.PI / 180.0;
+        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+              + Math.Cos((double)lat1 * Math.PI / 180.0) * Math.Cos((double)lat2 * Math.PI / 180.0)
+                * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return earthRadiusKm * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
     }
 }
