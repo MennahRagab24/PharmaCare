@@ -23,10 +23,18 @@ public class GeminiAiService : IAiService
         _model = config["Gemini:Model"] ?? "gemini-3.5-flash-lite";
     }
 
-    public async Task<string> GetReplyAsync(IReadOnlyList<string> history, string message)
+    public async Task<string> GetReplyAsync(IReadOnlyList<string> history, string message, string? stockContext = null)
     {
         if (string.IsNullOrWhiteSpace(_apiKey))
             throw new InvalidOperationException("Gemini:ApiKey is not configured.");
+
+        var systemPrompt = SystemPrompt;
+        if (!string.IsNullOrWhiteSpace(stockContext))
+        {
+            systemPrompt += "\n\n" + stockContext +
+                "\nلو المريض سأل عن دوا، جاوب من الستوك اللي فوق وقول اسم الصيدلية. " +
+                "ولو مش موجود، قول إنه مش متوفر في الصيدليات المتاحة.";
+        }
 
         var sb = new StringBuilder();
         foreach (var line in history)
@@ -35,7 +43,7 @@ public class GeminiAiService : IAiService
 
         var body = new
         {
-            systemInstruction = new { parts = new[] { new { text = SystemPrompt } } },
+            systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
             contents = new[]
             {
                 new { role = "user", parts = new[] { new { text = sb.ToString() } } }
@@ -53,7 +61,6 @@ public class GeminiAiService : IAiService
             Console.WriteLine($"Gemini error {(int)response.StatusCode}: {json}");
             return "المساعد مشغول دلوقتي، جرب تاني بعد شوية.";
         }
-
 
         using var doc = JsonDocument.Parse(json);
         var text = doc.RootElement

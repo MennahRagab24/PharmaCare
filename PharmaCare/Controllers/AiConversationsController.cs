@@ -118,7 +118,20 @@ public class AiConversationsController : ControllerBase
 
         _context.AiMessages.Add(entity);
 
-        var replyText = await _ai.GetReplyAsync(history, entity.Content);
+        var stockRows = await _context.PharmacyStocks
+             .AsNoTracking()
+             .Where(s => s.Quantity > 0 && s.Pharmacy.ApprovalStatus == "active")
+             .OrderBy(s => s.Pharmacy.Name)
+             .Take(100)
+             .Select(s => new { Pharmacy = s.Pharmacy.Name, Medicine = s.Medicine.NameAr, s.Quantity })
+             .ToListAsync();
+
+        var stockContext = stockRows.Count == 0
+            ? null
+            : "ستوك الصيدليات المتاحة دلوقتي:\n" +
+              string.Join("\n", stockRows.Select(r => $"{r.Pharmacy}: {r.Medicine} - متاح {r.Quantity}"));
+
+        var replyText = await _ai.GetReplyAsync(history, entity.Content, stockContext);
 
         var aiMessage = new AiMessage
         {
