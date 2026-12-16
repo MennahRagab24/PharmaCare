@@ -35,11 +35,19 @@ PharmaCare/
 ---
 Team Members
 Mennah Ragab Negm El-Sayed Agwa — Team Leader & Frontend Developer
+
 Mariam Ehab Ali El-Kharrat — Backend Developer
+
 Mariam Mohamed Faisal Nafea — Data Scientist & AI Specialist
+
 Esraa Yahya Mohamed Hosseini — Backend Developer
+
 Fatma Sobhy Mohamed El-Bagoury — Frontend Developer
+
 Abdelrahman El-Sayed Mahmoud Fahmy Raslan — Cybersecurity Engineer
+
 Youssef Fawzy El-Morsi Abdel-Azim Darag — Backend & Security Developer
+
 David Ashraf Georgy Salama — AI Engineer
+
 Mohamed Ashraf Attia Abdel-Meguid Zalat — UI/UX Designer
